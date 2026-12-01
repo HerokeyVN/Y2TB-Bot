@@ -184,6 +184,7 @@ module.exports = async (appState, loginOptions, botOptions) => {
                 try {
                     const e2eeClient = new FBClient({
                         appState: appState,
+                        fcaApi: api,
                         sessionStorePath: e2eeOptions.sessionStorePath
                     });
 
