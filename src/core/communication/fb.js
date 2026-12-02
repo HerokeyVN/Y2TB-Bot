@@ -39,6 +39,20 @@ function saveFbStateAtLogin(api, opts) {
     }
 }
 
+function watchFbStateChanges(api, opts) {
+    if (!api || typeof api.onAppStateChange !== "function") return;
+    var fbStatePath = resolveFbStatePath(opts);
+    api.onAppStateChange(function () {
+        try {
+            writeFbState(api, fbStatePath);
+            log.log("Facebook", "Saved rotated fbstate: " + fbStatePath);
+        } catch (saveErr) {
+            log.warn("Facebook", "Saving rotated fbstate failed: " + (saveErr && saveErr.message ? saveErr.message : saveErr));
+        }
+    });
+    log.log("Facebook", "Watching fbstate for cookie rotations");
+}
+
 function isE2EEThread(threadID) {
     if (!threadID) return false;
     const s = String(threadID);
@@ -76,6 +90,14 @@ function createE2EEContext(api, e2eeClient) {
 function wrapApiForE2EE(api, e2eeClient) {
     const originalSendMessage = api.sendMessage;
     api.sendMessage = function (msg, threadID, callback, replyMessageID) {
+        // The command dispatcher passes the reply target in the callback
+        // slot: sendMessage(msg, threadID, messageID). FCA treats a
+        // non-function third argument as the reply message ID; mirror
+        // that here so E2EE sends quote the same way.
+        if (replyMessageID === undefined && typeof callback === "string") {
+            replyMessageID = callback;
+            callback = undefined;
+        }
         const hasAttachment = msg && typeof msg === "object" && msg.attachment;
         if (e2eeClient && isE2EEThread(threadID) && !hasAttachment) {
             const input = { threadId: String(threadID) };
@@ -148,6 +170,7 @@ module.exports = async (appState, loginOptions, botOptions) => {
 
         log.log("Manager","Login successfuly!");
         saveFbStateAtLogin(api, botOpts);
+        watchFbStateChanges(api, botOpts);
 
         global.e2ee = createE2EEContext(api, null);
 
@@ -184,7 +207,25 @@ module.exports = async (appState, loginOptions, botOptions) => {
                 try {
                     const e2eeClient = new FBClient({
                         appState: appState,
-                        fcaApi: api,
+                        loginFca: (appState) => new Promise((resolve, reject) => {
+                            login({ appState }, {}, (err, api) => {
+                                if (err) return reject(err);
+                                // fbE2EE only needs this api for sending and
+                                // account data; E2EE traffic runs over the WA
+                                // socket, not MQTT. Its MQTT listener would
+                                // open a second iris sync queue for the same
+                                // account and starve the bot's own listener
+                                // (the loser goes deaf after IRIS_CURSOR_LIMIT),
+                                // so the listener is stubbed out here.
+                                api.listenMqtt = (cb) => {
+                                    const { EventEmitter } = require("events");
+                                    const em = new EventEmitter();
+                                    em.stopListening = (done) => { if (typeof done === "function") done(); };
+                                    return em;
+                                };
+                                resolve(api);
+                            });
+                        }),
                         sessionStorePath: e2eeOptions.sessionStorePath
                     });
 
