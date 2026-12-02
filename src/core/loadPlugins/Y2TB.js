@@ -124,7 +124,7 @@ function yarnBatchInstall(missingPkgs, allPkgs) {
 
 	log.warn("Plugins(Y2TB)", `Installing dependencies via yarn (full plugin set to avoid prune): ${uniqueAllPkgs.join(", ")}`);
 	try {
-		const res = cmd.spawnSync("yarn", ["add", ...uniqueAllPkgs, "--non-interactive"], {
+		const res = cmd.spawnSync("yarn", ["add", ...uniqueAllPkgs, "--non-interactive", "--ignore-engines"], {
 			stdio: "inherit",
 			env: process.env,
 			shell: false
@@ -138,30 +138,13 @@ function yarnBatchInstall(missingPkgs, allPkgs) {
 			log.err("Plugins(Y2TB)", err.message);
 			throw err;
 		}
+		// Keep the yarn-updated package.json/yarn.lock: the installed plugin
+		// dependencies are now declared, so later yarn runs keep them instead
+		// of pruning them as extraneous, and the next start finds nothing missing.
 		return;
 	} catch (e) {
-		log.warn("Plugins(Y2TB)", `yarn batch install failed, fallback one-by-one: ${e.message || e}`);
-	} finally {
+		log.err("Plugins(Y2TB)", `yarn batch install failed, plugin dependencies were not installed: ${e.message || e}`);
 		restoreManifests();
-	}
-
-	for (const pkg of uniqueMissingPkgs) {
-		try {
-			const res = cmd.spawnSync("yarn", ["add", pkg, "--non-interactive"], {
-				stdio: "inherit",
-				env: process.env,
-				shell: false
-			});
-			if (res.error) {
-				log.err("Plugins(Y2TB)", `Yarn process failed to execute for ${pkg}: ${res.error.message || res.error}`);
-			} else if (res.status !== 0) {
-				log.err("Plugins(Y2TB)", `Yarn exited with status code ${res.status} for ${pkg}`);
-			}
-		} catch (er) {
-			log.warn("Plugins(Y2TB)", `Install failed for ${pkg}: ${er.message || er}`);
-		} finally {
-			restoreManifests();
-		}
 	}
 }
 
