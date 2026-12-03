@@ -133,20 +133,7 @@ function main(data, api, e2ee, adv) {
         return showCommandDetail(data, api, adv, exactCmdList);
     }
 
-    // Fuzzy plugin match
-    const fuzzyPlugin = metadata.plugins.find(p => p.pluginName.toLowerCase().startsWith(queryLower)) ||
-                        metadata.plugins.find(p => p.pluginName.toLowerCase().includes(queryLower));
-    if (fuzzyPlugin) {
-        return showPluginHelp(data, api, adv, fuzzyPlugin, parsed.page);
-    }
-
-    // Fuzzy command match
-    const fuzzyCmdName = Array.from(metadata.commandIndex.keys()).find(c => c.startsWith(queryLower)) ||
-                         Array.from(metadata.commandIndex.keys()).find(c => c.includes(queryLower));
-    if (fuzzyCmdName) {
-        const fuzzyCmdList = metadata.commandIndex.get(fuzzyCmdName);
-        return showCommandDetail(data, api, adv, fuzzyCmdList);
-    }
+    // Let non-exact matches fall through to the suggestions block
 
     // No result & suggestions
     const suggestions = getSuggestions(metadata, parsed.query);
@@ -199,26 +186,39 @@ function showDashboard(data, api, adv, page = 1) {
         return a.pluginName.localeCompare(b.pluginName);
     });
 
-    const perPage = 8;
-    const totalPages = Math.ceil(visiblePlugins.length / perPage);
-    if (!validatePage(page, totalPages, data, api, adv)) {
-        return;
-    }
-
-    const start = (page - 1) * perPage;
-    const pagePlugins = visiblePlugins.slice(start, start + perPage);
-
-    const pluginListStr = formatPagedDashboardList(pagePlugins, start, lang);
+    const pluginListStr = formatPagedDashboardList(visiblePlugins, 0, lang);
     const dashboardText = t(adv, "helpDashboard", {
         "{commandCount}": String(totalCommands),
         "{pluginCount}": String(visiblePlugins.length),
         "{pluginList}": pluginListStr,
-        "{prefix}": prefix,
-        "{page}": String(page),
-        "{totalPages}": String(totalPages)
-    }, `📚 Y2TB Bot Help\n\nHiện có ${totalCommands} lệnh trong ${visiblePlugins.length} plugin.\n\nNhóm lệnh - Trang ${page}/${totalPages}:\n${pluginListStr}\n\nCách dùng:\n${prefix}help <plugin> - Xem lệnh trong plugin\n${prefix}help <lệnh> - Xem chi tiết một lệnh\n${prefix}help search <từ khóa> - Tìm lệnh\n${prefix}help all <trang> - Xem tất cả lệnh\n${prefix}help <trang> - Xem trang nhóm lệnh khác\n\nVí dụ:\n${prefix}help Hunt\n${prefix}help petbattle\n${prefix}help search tiền\n${prefix}help 2`);
+        "{prefix}": prefix
+    }, `📚 Y2TB Bot Help\n\nHiện có ${totalCommands} lệnh trong ${visiblePlugins.length} plugin.\n\nNhóm lệnh:\n${pluginListStr}\n\nCách dùng:\n${prefix}help <plugin> - Xem lệnh trong plugin\n${prefix}help <command> - Xem chi tiết một lệnh\n${prefix}help search <từ khóa> - Tìm lệnh\n${prefix}help all [trang] - Xem tất cả lệnh\nReply số thứ tự - Mở nhanh plugin theo số\n\nVí dụ:\n${prefix}help Hunt\n${prefix}help petbattle\n${prefix}help search tiền`);
 
-    return safeReply(data, api, adv, dashboardText);
+    // Anti-spam: unsend the caller's previous live dashboard in this thread
+    pruneHelpSessions();
+    const sessions = getHelpSessions();
+    for (const mid in sessions) {
+        const s = sessions[mid];
+        if (s.threadID === String(data.threadID) && s.senderID === String(data.senderID)) {
+            try { api.unsendMessage(mid); } catch (_) {}
+            delete sessions[mid];
+        }
+    }
+
+    return safeReply(data, api, adv, dashboardText, (err, info) => {
+        const mid = info && (info.messageID || info.messageId);
+        if (err || !mid) return;
+        getHelpSessions()[String(mid)] = {
+            senderID: String(data.senderID),
+            threadID: String(data.threadID),
+            items: visiblePlugins.map(p => p.pluginName),
+            text: dashboardText,
+            currentText: dashboardText,
+            view: { type: "dashboard" },
+            edits: 0,
+            createdAt: Date.now()
+        };
+    });
 }
 
 function showPluginsList(data, api, adv, page) {
@@ -249,7 +249,7 @@ function showPluginsList(data, api, adv, page) {
         return a.pluginName.localeCompare(b.pluginName);
     });
 
-    const perPage = 8;
+    const perPage = 5;
     const totalPages = Math.ceil(visiblePlugins.length / perPage);
     if (!validatePage(page, totalPages, data, api, adv)) {
         return;
@@ -277,22 +277,20 @@ function showPluginsList(data, api, adv, page) {
     return safeReply(data, api, adv, `${header}\n${pluginLines}\n\n${footer}`);
 }
 
-function showPluginHelp(data, api, adv, plugin, page) {
+function buildPluginHelpText(data, adv, plugin, page) {
     const lang = getLang(adv);
     const prefix = getPrefix();
 
     const visibleCmds = plugin.commands.filter(c => shouldShowCommand(c, data.senderID, data.threadID));
     if (visibleCmds.length === 0) {
-        return safeReply(data, api, adv, t(adv, "helpNoResult", { "{input}": plugin.pluginName }, `Không tìm thấy \`{input}\`.`));
+        return null;
     }
 
-    const perPage = 15;
+    const perPage = 10;
     const totalPages = Math.ceil(visibleCmds.length / perPage);
-    if (!validatePage(page, totalPages, data, api, adv)) {
-        return;
-    }
+    const p = Math.min(Math.max(1, page || 1), totalPages);
 
-    const start = (page - 1) * perPage;
+    const start = (p - 1) * perPage;
     const pageCmds = visibleCmds.slice(start, start + perPage);
 
     const cmdLines = pageCmds.map((c, idx) => {
@@ -306,24 +304,32 @@ function showPluginHelp(data, api, adv, plugin, page) {
 
     const header = t(adv, "helpPluginHeader", {
         "{pluginName}": plugin.pluginName,
-        "{page}": String(page),
+        "{page}": String(p),
         "{totalPages}": String(totalPages),
         "{desc}": desc
     }, `🐾 ${plugin.pluginName} - Trang {page}/{totalPages}\n{desc}\n\nLệnh:`);
 
     const footer = t(adv, "helpPluginFooter", { "{prefix}": prefix }, `Dùng ${prefix}help <lệnh> để xem chi tiết.`);
 
-    return safeReply(data, api, adv, `${header}\n${cmdLines}\n\n${footer}`);
+    return `${header}\n${cmdLines}\n\n${footer}`;
 }
 
-function showCommandDetail(data, api, adv, cmdMatchList) {
+function showPluginHelp(data, api, adv, plugin, page) {
+    const text = buildPluginHelpText(data, adv, plugin, page);
+    if (text === null) {
+        return safeReply(data, api, adv, t(adv, "helpNoResult", { "{input}": plugin.pluginName }, `Không tìm thấy \`{input}\`.`));
+    }
+    return safeReply(data, api, adv, text);
+}
+
+function buildCommandDetailText(data, adv, cmdMatchList) {
     if (cmdMatchList.length > 1) {
         let text = `Có nhiều lệnh trùng tên:\n`;
         cmdMatchList.forEach((c, idx) => {
             text += `${idx + 1}. ${c.name} (Plugin: ${c.pluginName})\n`;
         });
         text += `\nVui lòng dùng: ${getPrefix()}help <pluginName> để xem chi tiết.`;
-        return safeReply(data, api, adv, text);
+        return text;
     }
 
     const c = cmdMatchList[0];
@@ -333,7 +339,7 @@ function showCommandDetail(data, api, adv, cmdMatchList) {
     const help = getLocalizedValue(c.help, lang, "");
     const example = getLocalizedValue(c.example, lang, "");
 
-    const detailText = t(adv, "helpCommandDetail", {
+    return t(adv, "helpCommandDetail", {
         "{name}": c.name,
         "{pluginName}": c.pluginName,
         "{desc}": desc,
@@ -341,8 +347,10 @@ function showCommandDetail(data, api, adv, cmdMatchList) {
         "{example}": example,
         "{prefix}": prefix
     }, `📖 Lệnh: ${c.name}\n\nPlugin: ${c.pluginName}\nMô tả: ${desc}\nCách dùng: ${prefix}${help}\nVí dụ: ${prefix}${example}`);
+}
 
-    return safeReply(data, api, adv, detailText);
+function showCommandDetail(data, api, adv, cmdMatchList) {
+    return safeReply(data, api, adv, buildCommandDetailText(data, adv, cmdMatchList));
 }
 
 function showSearch(data, api, adv, keyword, page) {
@@ -444,7 +452,7 @@ function showAllCommands(data, api, adv, page) {
         return safeReply(data, api, adv, t(adv, "helpNoResult", { "{input}": "all" }, `Không tìm thấy \`{input}\`.`));
     }
 
-    const perPage = 20;
+    const perPage = 10;
     const totalPages = Math.ceil(allCommands.length / perPage);
     if (!validatePage(page, totalPages, data, api, adv)) {
         return;
@@ -572,22 +580,63 @@ function getSuggestions(metadata, query) {
         return [];
     }
 
-    const suggestions = [];
     const queryLower = query.toLowerCase();
+    const suggestions = [];
 
     for (const plugin of metadata.plugins) {
-        if (plugin.pluginName.toLowerCase().includes(queryLower)) {
-            suggestions.push({ type: "plugin", name: plugin.pluginName });
+        const nameLower = plugin.pluginName.toLowerCase();
+        let dist = 0;
+        if (nameLower.includes(queryLower)) {
+            dist = 0;
+        } else {
+            dist = levenshteinDistance(queryLower, nameLower);
         }
+        suggestions.push({ type: "plugin", name: plugin.pluginName, dist });
     }
 
     for (const [cmdName, entries] of metadata.commandIndex.entries()) {
+        let dist = 0;
         if (cmdName.includes(queryLower)) {
-            suggestions.push({ type: "command", name: cmdName });
+            dist = 0;
+        } else {
+            dist = levenshteinDistance(queryLower, cmdName);
         }
+        suggestions.push({ type: "command", name: cmdName, dist });
     }
 
-    return suggestions.slice(0, 5);
+    // Filter by reasonable distance
+    const maxDistance = Math.max(2, Math.floor(queryLower.length / 2));
+    const validSuggestions = suggestions.filter(s => s.dist === 0 || s.dist <= maxDistance);
+
+    validSuggestions.sort((a, b) => a.dist - b.dist);
+
+    return validSuggestions.map(s => ({ type: s.type, name: s.name })).slice(0, 5);
+}
+
+function levenshteinDistance(a, b) {
+    const matrix = [];
+    let i, j;
+    if (a.length === 0) return b.length;
+    if (b.length === 0) return a.length;
+    for (i = 0; i <= b.length; i++) {
+        matrix[i] = [i];
+    }
+    for (j = 0; j <= a.length; j++) {
+        matrix[0][j] = j;
+    }
+    for (i = 1; i <= b.length; i++) {
+        for (j = 1; j <= a.length; j++) {
+            if (b.charAt(i - 1) === a.charAt(j - 1)) {
+                matrix[i][j] = matrix[i - 1][j - 1];
+            } else {
+                matrix[i][j] = Math.min(
+                    matrix[i - 1][j - 1] + 1,
+                    Math.min(matrix[i][j - 1] + 1, matrix[i - 1][j] + 1)
+                );
+            }
+        }
+    }
+    return matrix[b.length][a.length];
 }
 
 function isUserBotAdmin(userID) {
@@ -627,6 +676,129 @@ function shouldShowCommand(commandEntry, senderID, threadID) {
     }
 
     return true;
+}
+
+function getHelpSessions() {
+    if (!global.helpPickSessions) global.helpPickSessions = {};
+    return global.helpPickSessions;
+}
+
+function pruneHelpSessions() {
+    const sessions = getHelpSessions();
+    const now = Date.now();
+    for (const mid in sessions) {
+        if (now - sessions[mid].createdAt > 15 * 60 * 1000) delete sessions[mid];
+    }
+}
+
+function pick(data, api, e2ee, adv) {
+    if (!data || !data.messageReply || !data.messageReply.messageID) return;
+    if (typeof data.body !== "string") return;
+    const input = data.body.trim();
+    const isNum = /^\d{1,3}$/.test(input);
+    const isPageTurn = input === ">" || input === "<";
+    if (!isNum && !isPageTurn) return;
+
+    pruneHelpSessions();
+    const sessions = getHelpSessions();
+    const key = String(data.messageReply.messageID);
+    const session = sessions[key];
+    if (!session) return;
+    if (session.senderID !== String(data.senderID)) return;
+    if (session.threadID !== String(data.threadID)) return;
+    if (!session.view) session.view = { type: "dashboard" };
+
+    const lang = getLang(adv);
+    const metadata = collectHelpMetadata();
+    const pluginByName = (name) => metadata.plugins.find(p => p.pluginName === name);
+    const visibleCmdsOf = (plugin) => plugin.commands.filter(c => shouldShowCommand(c, data.senderID, data.threadID));
+    const pluginFooter = lang === "vi_VN"
+        ? "\n\nReply số để xem chi tiết lệnh, > / < để lật trang, 0 để quay lại danh sách."
+        : "\n\nReply a number for command details, > / < to change page, 0 to go back to the list.";
+
+    let targetText = null;
+    let nextView = null;
+
+    if (isPageTurn) {
+        if (session.view.type !== "plugin" && session.view.type !== "command") return;
+        const plugin = pluginByName(session.view.pluginName);
+        if (!plugin) return;
+        const totalPages = Math.max(1, Math.ceil(visibleCmdsOf(plugin).length / 10));
+        let page = session.view.page || 1;
+        page = input === ">" ? Math.min(page + 1, totalPages) : Math.max(page - 1, 1);
+        targetText = buildPluginHelpText(data, adv, plugin, page);
+        if (targetText) targetText += pluginFooter;
+        nextView = { type: "plugin", pluginName: plugin.pluginName, page };
+    } else {
+        const n = parseInt(input, 10);
+        if (session.view.type === "dashboard") {
+            if (n < 1 || n > session.items.length) return;
+            const plugin = pluginByName(session.items[n - 1]);
+            if (!plugin) return;
+            targetText = buildPluginHelpText(data, adv, plugin, 1);
+            if (targetText) targetText += pluginFooter;
+            nextView = { type: "plugin", pluginName: plugin.pluginName, page: 1 };
+        } else {
+            const plugin = pluginByName(session.view.pluginName);
+            if (!plugin) return;
+            if (n === 0) {
+                if (session.view.type === "command") {
+                    targetText = buildPluginHelpText(data, adv, plugin, session.view.page || 1);
+                    if (targetText) targetText += pluginFooter;
+                    nextView = { type: "plugin", pluginName: plugin.pluginName, page: session.view.page || 1 };
+                } else {
+                    targetText = session.text;
+                    nextView = { type: "dashboard" };
+                }
+            } else {
+                const cmds = visibleCmdsOf(plugin);
+                if (n < 1 || n > cmds.length) return;
+                targetText = buildCommandDetailText(data, adv, [cmds[n - 1]]);
+                if (targetText) {
+                    targetText += lang === "vi_VN"
+                        ? "\n\nReply số khác để xem lệnh khác, 0 để quay lại plugin."
+                        : "\n\nReply another number for a different command, 0 to go back to the plugin.";
+                }
+                nextView = { type: "command", pluginName: plugin.pluginName, page: session.view.page || 1 };
+            }
+        }
+    }
+
+    if (!targetText || !nextView || targetText === session.currentText) return;
+
+    const rotate = () => {
+        try { api.unsendMessage(key); } catch (_) {}
+        delete sessions[key];
+        safeReply(data, api, adv, targetText, (err, info) => {
+            const mid = info && (info.messageID || info.messageId);
+            if (err || !mid) return;
+            getHelpSessions()[String(mid)] = {
+                senderID: session.senderID,
+                threadID: session.threadID,
+                items: session.items,
+                text: session.text,
+                currentText: targetText,
+                view: nextView,
+                edits: 0,
+                createdAt: Date.now()
+            };
+        });
+    };
+
+    // Facebook only allows 5 edits per message: rotate to a fresh one
+    if (session.edits >= 5) {
+        rotate();
+        return;
+    }
+    api.editMessage(targetText, key, (err) => {
+        if (err) {
+            rotate();
+            return;
+        }
+        session.edits++;
+        session.currentText = targetText;
+        session.view = nextView;
+    });
 }
 
 function safeReply(data, api, adv, text, callback) {
@@ -855,5 +1027,6 @@ function validatePage(page, totalPages, data, api, adv) {
 }
 
 module.exports = {
-    main
+    main,
+    pick
 };

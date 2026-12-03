@@ -43,7 +43,7 @@
   },
   "helpDashboard": {
     "desc": "Main help dashboard",
-    "text": "📚 Help\n\nThere are {commandCount} commands across {pluginCount} plugins.\n\nCategories - Page {page}/{totalPages}:\n{pluginList}\n\nUsage:\n{prefix}help <plugin> - View commands in a plugin\n{prefix}help <command> - View one command in detail\n{prefix}help search <keyword> - Search commands\n{prefix}help all <page> - View all commands\n{prefix}help <page> - View another category page\n\nExamples:\n{prefix}help Hunt\n{prefix}help petbattle\n{prefix}help search money\n{prefix}help 2",
+    "text": "📚 Y2TB Bot Help\n\nThere are {commandCount} commands across {pluginCount} plugins.\n\nCategories:\n{pluginList}\n\nUsage:\n{prefix}help <plugin> - View commands in a plugin\n{prefix}help <command> - View one command in detail\n{prefix}help search <keyword> - Search commands\n{prefix}help all [page] - View all commands\nReply with an item number - Open that plugin\n\nExamples:\n{prefix}help Hunt\n{prefix}help petbattle\n{prefix}help search money",
     "args": {}
   },
   "helpPluginHeader": {

@@ -43,7 +43,7 @@
   },
   "helpDashboard": {
     "desc": "Main help dashboard",
-    "text": "📚 Help\n\nHiện có {commandCount} lệnh trong {pluginCount} plugin.\n\nNhóm lệnh - Trang {page}/{totalPages}:\n{pluginList}\n\nCách dùng:\n{prefix}help <plugin> - Xem lệnh trong plugin\n{prefix}help <lệnh> - Xem chi tiết một lệnh\n{prefix}help search <từ khóa> - Tìm lệnh\n{prefix}help all <trang> - Xem tất cả lệnh\n{prefix}help <trang> - Xem trang nhóm lệnh khác\n\nVí dụ:\n{prefix}help Hunt\n{prefix}help petbattle\n{prefix}help search tiền\n{prefix}help 2",
+    "text": "📚 Y2TB Bot Help\n\nHiện có {commandCount} lệnh trong {pluginCount} plugin.\n\nNhóm lệnh:\n{pluginList}\n\nCách dùng:\n{prefix}help <plugin> - Xem lệnh trong plugin\n{prefix}help <command> - Xem chi tiết một lệnh\n{prefix}help search <từ khóa> - Tìm lệnh\n{prefix}help all [trang] - Xem tất cả lệnh\nReply số thứ tự - Mở nhanh plugin theo số\n\nVí dụ:\n{prefix}help Hunt\n{prefix}help petbattle\n{prefix}help search tiền",
     "args": {}
   },
   "helpPluginHeader": {

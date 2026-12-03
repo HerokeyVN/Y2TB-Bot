@@ -1,6 +1,7 @@
 {
   "pluginName": "Help",
   "pluginMain": "Help.js",
+  "chathook": "pick",
   "lang": [
     "vi_VN",
     "en_US"
@@ -27,7 +28,7 @@
     }
   },
   "author": "HerokeyVN",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "updateUrl": "https://raw.githubusercontent.com/VangBanLaNhat/Y2TB-data/refs/heads/main/plugins/Help.zip",
   "versionUrl": "https://raw.githubusercontent.com/VangBanLaNhat/Y2TB-data/refs/heads/main/plugins/version/Help.txt",
   "helpCategory": {
