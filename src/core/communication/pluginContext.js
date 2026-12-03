@@ -95,12 +95,12 @@ function sendTypingIndicatorSafe(api, e2eeClient, threadID, durationMs) {
     if (!threadID) return null;
     let endTyping = null;
 
-    if (e2eeClient && typeof e2eeClient.sendTyping === "function") {
+    if (e2eeClient && typeof e2eeClient.sendTyping === "function" && isE2EEThread(threadID, e2eeClient)) {
         try {
-            e2eeClient.sendTyping({ threadId: String(threadID), isTyping: true });
+            Promise.resolve(e2eeClient.sendTyping({ threadId: String(threadID), isTyping: true })).catch(() => {});
             endTyping = () => {
                 try {
-                    e2eeClient.sendTyping({ threadId: String(threadID), isTyping: false });
+                    Promise.resolve(e2eeClient.sendTyping({ threadId: String(threadID), isTyping: false })).catch(() => {});
                 } catch (e) {}
             };
         } catch (err) {}

@@ -236,6 +236,32 @@ function createEventApi(api, event, e2eeClient, log) {
                 };
             }
             
+            if (prop === "editMessage") {
+                return function (text, messageID, callback) {
+                    const isE2EE = isEventE2EE(event, event && event.threadID, e2eeClient);
+                    if (isE2EE) {
+                        if (typeof e2eeClient.editMessage === "function") {
+                            const threadId = String(event.threadID);
+                            return e2eeClient.editMessage({
+                                threadId,
+                                messageId: String(messageID),
+                                newText: String(text)
+                            })
+                            .then(res => {
+                                if (callback) callback(null, res);
+                                return res;
+                            })
+                            .catch(err => {
+                                if (callback) callback(err);
+                            });
+                        }
+                        if (callback) callback(new Error("Unsupported in E2EE"));
+                        return Promise.resolve();
+                    }
+                    return target.editMessage(text, messageID, callback);
+                };
+            }
+
             return Reflect.get(target, prop, receiver);
         }
     });

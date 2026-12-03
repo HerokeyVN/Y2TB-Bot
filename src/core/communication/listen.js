@@ -139,6 +139,58 @@ async function listen(err, event, api) {
 	if (checkList(event.senderID, event.threadID)) mess(event, api);
 }
 
+function levenshteinDistance(a, b) {
+	const m = [];
+	for (let i = 0; i <= b.length; i++) m[i] = [i];
+	for (let j = 0; j <= a.length; j++) m[0][j] = j;
+	for (let i = 1; i <= b.length; i++) {
+		for (let j = 1; j <= a.length; j++) {
+			m[i][j] = b.charAt(i - 1) === a.charAt(j - 1)
+				? m[i - 1][j - 1]
+				: Math.min(m[i - 1][j - 1] + 1, m[i][j - 1] + 1, m[i - 1][j] + 1);
+		}
+	}
+	return m[b.length][a.length];
+}
+
+function stripDiacritics(str) {
+	return String(str).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u0111/g, "d").replace(/\u0110/g, "D");
+}
+
+function bagDistance(a, b) {
+	const counts = {};
+	for (const ch of a) counts[ch] = (counts[ch] || 0) + 1;
+	for (const ch of b) counts[ch] = (counts[ch] || 0) - 1;
+	let diff = 0;
+	for (const k in counts) diff += Math.abs(counts[k]);
+	return diff / 2;
+}
+
+function suggestCommands(input) {
+	if (!input || String(input).length < 3) return [];
+	const needle = stripDiacritics(String(input).toLowerCase());
+	const names = new Set();
+	for (var i in global.plugins) {
+		const cmds = global.plugins[i] && global.plugins[i].command;
+		if (!cmds) continue;
+		for (var name in cmds) names.add(stripDiacritics(String(name).toLowerCase()));
+	}
+	const maxDist = Math.max(2, Math.floor(needle.length / 3));
+	const scored = [];
+	for (const name of names) {
+		let score;
+		if (name === needle) score = 0;
+		else if (name.startsWith(needle) || needle.startsWith(name)) score = 1;
+		else {
+			const dLev = levenshteinDistance(needle, name);
+			score = Math.min(dLev, bagDistance(needle, name) + 1);
+		}
+		if (score <= maxDist) scored.push({ name, score, lenDiff: Math.abs(name.length - needle.length) });
+	}
+	scored.sort((x, y) => (x.score - y.score) || (x.lenDiff - y.lenDiff));
+	return scored.slice(0, 3).map(x => x.name);
+}
+
 async function mess(event, api) {
 	//Running Chathook...
 	await chathook(event, api);
@@ -201,6 +253,11 @@ async function mess(event, api) {
 		if (!check) {
 			let rt = "Please install the “Help” plugin to see the available commands!"
 			if (global.lang["Help"]) rt = global.lang["Help"].exitCM[global.config.bot_info.lang].replace("{0}", global.config.facebook.prefix)
+			const suggestions = suggestCommands(ms[0]);
+			if (suggestions.length > 0) {
+				const sugList = suggestions.map(c => global.config.facebook.prefix + c).join(", ");
+				rt += global.config.bot_info.lang == "vi_VN" ? `\n- Có phải bạn muốn dùng: ${sugList}` : `\n- Did you mean: ${sugList}`;
+			}
 			api.sendMessage(rt, event.threadID, event.messageID);
 		}
 	}
