@@ -111,8 +111,8 @@ function main(data, api, e2ee, adv) {
     }
 
     // Routing Priority:
-    // 6. exact plugin match
-    // 7. exact command match
+    // 6. exact command match
+    // 7. exact plugin match
     // 8. fuzzy plugin match
     // 9. fuzzy command match
     // 10. suggestions / no result
@@ -121,16 +121,16 @@ function main(data, api, e2ee, adv) {
     const queryLower = parsed.query.toLowerCase();
     const queryNormalized = queryLower.replace(/\s+/g, "");
 
-    // Exact plugin match
-    const exactPlugin = metadata.plugins.find(p => p.normalizedName === queryNormalized);
-    if (exactPlugin) {
-        return showPluginHelp(data, api, adv, exactPlugin, parsed.page);
-    }
-
     // Exact command match
     const exactCmdList = metadata.commandIndex.get(queryLower);
     if (exactCmdList && exactCmdList.length > 0) {
         return showCommandDetail(data, api, adv, exactCmdList);
+    }
+
+    // Exact plugin match
+    const exactPlugin = metadata.plugins.find(p => p.normalizedName === queryNormalized);
+    if (exactPlugin) {
+        return showPluginHelp(data, api, adv, exactPlugin, parsed.page);
     }
 
     // Let non-exact matches fall through to the suggestions block
