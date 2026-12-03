@@ -93,6 +93,21 @@ function main(data, api, e2ee, adv) {
         const page = getPage(args.slice(1), 1);
         return showPluginsList(data, api, adv, page);
     }
+    // 3b. first arg "plugin" + name -> force the plugin page (even when a command shares the name)
+    if (firstArgLower === "plugin") {
+        if (args.length < 2) {
+            return safeReply(data, api, adv, t(adv, "helpPluginUsage", null, `Dùng: ${getPrefix()}help plugin <tên plugin>`));
+        }
+        const pluginMeta = collectHelpMetadata();
+        const pluginParsed = parseArgs(args.slice(1));
+        const pluginQuery = pluginParsed.query.toLowerCase().replace(/\s+/g, "");
+        const targetPlugin = pluginMeta.plugins.find(p => p.normalizedName === pluginQuery);
+        if (targetPlugin) {
+            return showPluginHelp(data, api, adv, targetPlugin, pluginParsed.page);
+        }
+        const noResultText = t(adv, "helpNoResult", { "{input}": pluginParsed.query }, `Không tìm thấy \`{input}\`.`);
+        return safeReply(data, api, adv, noResultText);
+    }
 
     // 4. first arg "all" -> all commands page
     if (firstArgLower === "all") {
