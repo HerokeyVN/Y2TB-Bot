@@ -94,8 +94,8 @@ async function listen(err, event, api) {
 		case "e2ee_message":
 			// Handle event structure
 			var e2eeData = event.data || event.e2ee || {};
-			if (event.senderID && event.senderID.indexOf("@") === -1) {
-				event.senderID += "@msgr";
+			if (event.senderID) {
+				event.senderID = String(event.senderID).split("@")[0].split(":")[0];
 			}
 			if (!event.threadID && e2eeData.chatJid) {
 				event.threadID = e2eeData.chatJid;

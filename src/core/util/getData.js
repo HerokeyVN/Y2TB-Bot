@@ -26,6 +26,45 @@ function getdt(){
     else{
 		global.data = JSON.parse(stripBom(fs.readFileSync(path.join(ROOT, "data", "data.json"), {encoding: "utf8"})));
     }
+    mergeSuffixedUserData();
+}
+
+function canonicalUserId(id) {
+    return String(id).split("@")[0].split(":")[0];
+}
+
+function mergeUserRecords(bare, extra) {
+    for (var k in extra) {
+        if (!(k in bare)) { bare[k] = extra[k]; continue; }
+        var a = bare[k], b = extra[k];
+        if (typeof a === "number" && typeof b === "number") {
+            bare[k] = (k === "countdown") ? Math.max(a, b) : a + b;
+        } else if (Array.isArray(a) && Array.isArray(b)) {
+            for (var i = 0; i < b.length; i++) if (a.indexOf(b[i]) === -1) a.push(b[i]);
+        } else if (a && b && typeof a === "object" && typeof b === "object") {
+            mergeUserRecords(a, b);
+        }
+    }
+    return bare;
+}
+
+function mergeSuffixedUserData() {
+    if (!global.data) return;
+    var containers = [global.data.economy, global.data.xpc, global.data.rankcard, (global.data.hunt || {}).players];
+    var merged = 0;
+    containers.forEach(function (c) {
+        if (!c || typeof c !== "object") return;
+        Object.keys(c).forEach(function (key) {
+            if (key.indexOf("@") === -1) return;
+            var canon = canonicalUserId(key);
+            if (canon === key || !canon) return;
+            if (c[canon]) mergeUserRecords(c[canon], c[key]);
+            else c[canon] = c[key];
+            delete c[key];
+            merged++;
+        });
+    });
+    if (merged > 0) log.log("Data", "Merged " + merged + " split E2EE user record(s) into the canonical non-E2EE records.");
 }
 
 function getprdt(){
