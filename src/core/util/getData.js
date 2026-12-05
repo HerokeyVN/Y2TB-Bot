@@ -38,7 +38,10 @@ function mergeUserRecords(bare, extra) {
         if (!(k in bare)) { bare[k] = extra[k]; continue; }
         var a = bare[k], b = extra[k];
         if (typeof a === "number" && typeof b === "number") {
-            bare[k] = (k === "countdown") ? Math.max(a, b) : a + b;
+            // Absolute epoch timestamps must keep the latest value, never a sum:
+            // adding two "last action" times lands decades in the future and breaks cooldowns.
+            var isTimestamp = (a > 1e11 && b > 1e11) || k === "countdown";
+            bare[k] = isTimestamp ? Math.max(a, b) : a + b;
         } else if (Array.isArray(a) && Array.isArray(b)) {
             for (var i = 0; i < b.length; i++) if (a.indexOf(b[i]) === -1) a.push(b[i]);
         } else if (a && b && typeof a === "object" && typeof b === "object") {
