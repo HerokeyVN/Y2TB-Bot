@@ -243,7 +243,7 @@ async function mess(event, api) {
 				}
 				catch (err) {
 					log.err(global.plugins[i].command[ms[0]].namePlugin, err);
-					api.sendMessage(err && err.message ? err.message : String(err), event.threadID, event.messageID);
+					createEventApi(api, event, global.e2eeClient, log).sendMessage(err && err.message ? err.message : String(err), event.threadID, event.messageID);
 				}
 
 				check = true;
@@ -258,7 +258,7 @@ async function mess(event, api) {
 				const sugList = suggestions.map(c => global.config.facebook.prefix + c).join(", ");
 				rt += global.config.bot_info.lang == "vi_VN" ? `\n- Có phải bạn muốn dùng: ${sugList}` : `\n- Did you mean: ${sugList}`;
 			}
-			api.sendMessage(rt, event.threadID, event.messageID);
+			createEventApi(api, event, global.e2eeClient, log).sendMessage(rt, event.threadID, event.messageID);
 		}
 	}
 

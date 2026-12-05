@@ -206,26 +206,16 @@ module.exports = async (appState, loginOptions, botOptions) => {
             } else {
                 try {
                     const e2eeClient = new FBClient({
-                        appState: appState,
-                        loginFca: (appState) => new Promise((resolve, reject) => {
-                            login({ appState }, {}, (err, api) => {
-                                if (err) return reject(err);
-                                // fbE2EE only needs this api for sending and
-                                // account data; E2EE traffic runs over the WA
-                                // socket, not MQTT. Its MQTT listener would
-                                // open a second iris sync queue for the same
-                                // account and starve the bot's own listener
-                                // (the loser goes deaf after IRIS_CURSOR_LIMIT),
-                                // so the listener is stubbed out here.
-                                api.listenMqtt = (cb) => {
-                                    const { EventEmitter } = require("events");
-                                    const em = new EventEmitter();
-                                    em.stopListening = (done) => { if (typeof done === "function") done(); };
-                                    return em;
-                                };
-                                resolve(api);
-                            });
-                        }),
+                        // Borrow the bot's own logged-in api instead of a
+                        // second login. listenFca: false keeps fbE2EE from
+                        // starting its own MQTT listener on the shared api:
+                        // a second listener would replace the bot's listener
+                        // callback and open a competing iris sync queue for
+                        // the same account (the loser goes deaf after
+                        // IRIS_CURSOR_LIMIT). With no appStatePath configured,
+                        // fbE2EE also leaves appState persistence to the bot.
+                        fcaApi: api,
+                        listenFca: false,
                         sessionStorePath: e2eeOptions.sessionStorePath
                     });
 

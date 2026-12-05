@@ -114,32 +114,32 @@ describe('pluginContext', () => {
         });
     });
 
-    test('E2EE attachment fallback with body', async () => {
+    test('E2EE attachment with body sends text via E2EE, skips unconvertible attachment', async () => {
         const event = { threadID: '123456@msgr', messageID: 'msg.123' };
         const ctx = createPluginContext({ api: mockApi, event, e2eeClient: mockE2eeClient, log: mockLog });
 
-        await new Promise((resolve) => {
-            ctx.send({ body: 'Attachment msg', attachment: 'stream' }, resolve);
+        const cbResult = await new Promise((resolve) => {
+            ctx.send({ body: 'Attachment msg', attachment: 'stream' }, (err, res) => resolve({ err, res }));
         });
 
-                expect(mockApi.sendMessage).toHaveBeenCalledWith({
-            body: 'Attachment msg',
-            attachment: 'stream'
-        }, '123456@msgr', expect.any(Function), undefined);
-        expect(mockE2eeClient.sendMessage).not.toHaveBeenCalled();
+        expect(cbResult.err).toBeNull();
+        expect(mockE2eeClient.sendMessage).toHaveBeenCalledWith({
+            threadId: '123456@msgr',
+            text: 'Attachment msg'
+        });
+        expect(mockApi.sendMessage).not.toHaveBeenCalled();
     });
 
-    test('E2EE attachment-only fallback', async () => {
+    test('E2EE attachment-only failure reports error, no plaintext fallback', async () => {
         const event = { threadID: '123456@msgr', messageID: 'msg.123' };
         const ctx = createPluginContext({ api: mockApi, event, e2eeClient: mockE2eeClient, log: mockLog });
 
-        await new Promise((resolve) => {
-            ctx.send({ attachment: 'stream' }, resolve);
+        const cbResult = await new Promise((resolve) => {
+            ctx.send({ attachment: 'stream' }, (err, res) => resolve({ err, res }));
         });
 
-        expect(mockApi.sendMessage).toHaveBeenCalledWith({
-            attachment: 'stream'
-        }, '123456@msgr', expect.any(Function), undefined);
+        expect(cbResult.err).toBeInstanceOf(Error);
+        expect(mockApi.sendMessage).not.toHaveBeenCalled();
         expect(mockE2eeClient.sendMessage).not.toHaveBeenCalled();
     });
 

@@ -169,8 +169,11 @@ function createEventApi(api, event, e2eeClient, log) {
                                 }
                                 return res;
                             })().catch(err => {
-                                if (log && log.warn) log.warn("E2EE", `E2EE send failed, falling back to plaintext: ${err.message}`);
-                                return target.sendMessage(msg, threadID, callback, replyMessageID);
+                                // An E2EE send must never fall back to the plaintext
+                                // transport; report the failure to the caller instead.
+                                if (log && log.warn) log.warn("E2EE", `E2EE send failed: ${err.message}`);
+                                if (callback) { callback(err); return; }
+                                throw err;
                             });
                         }
                     }
@@ -196,8 +199,9 @@ function createEventApi(api, event, e2eeClient, log) {
                                 return res;
                             })
                             .catch(err => {
-                                if (log && log.warn) log.warn("E2EE", `E2EE reaction failed, falling back to plaintext: ${err.message}`);
-                                return target.setMessageReaction(reaction, messageID, callback, force);
+                                if (log && log.warn) log.warn("E2EE", `E2EE reaction failed: ${err.message}`);
+                                if (callback) { callback(err); return; }
+                                throw err;
                             });
                         } else {
                             if (log && log.warn) log.warn("E2EE", "setMessageReaction is unsupported in E2EE mode. Failing gracefully.");
@@ -223,8 +227,9 @@ function createEventApi(api, event, e2eeClient, log) {
                                 return res;
                             })
                             .catch(err => {
-                                if (log && log.warn) log.warn("E2EE", `E2EE unsend failed, falling back to plaintext: ${err.message}`);
-                                return target.unsendMessage(messageID, callback);
+                                if (log && log.warn) log.warn("E2EE", `E2EE unsend failed: ${err.message}`);
+                                if (callback) { callback(err); return; }
+                                throw err;
                             });
                         } else {
                             if (log && log.warn) log.warn("E2EE", "unsendMessage is unsupported in E2EE mode. Failing gracefully.");
