@@ -99,13 +99,22 @@ function wrapApiForE2EE(api, e2eeClient) {
             callback = undefined;
         }
         const hasAttachment = msg && typeof msg === "object" && msg.attachment;
-        if (e2eeClient && isE2EEThread(threadID) && !hasAttachment) {
+        if (e2eeClient && isE2EEThread(threadID)) {
+            // E2EE threads are served only through the E2EE client here.
+            // Attachments need the conversion pipeline in pluginApi's event
+            // api; anything this wrapper cannot serve is reported as an
+            // error instead of being delivered over the plaintext transport.
+            if (hasAttachment) {
+                const attErr = new Error("Attachments for E2EE threads must be sent through the event api, not the raw api");
+                log.warn("E2EE", attErr.message);
+                if (typeof callback === "function") callback(attErr);
+                return;
+            }
             const input = { threadId: String(threadID) };
             if (typeof msg === "string") {
                 input.text = msg;
             } else if (msg && typeof msg === "object") {
                 if (msg.body) input.text = msg.body;
-                // Basic attachment support could be added here if needed
             }
 
             if (replyMessageID) input.replyToMessageId = String(replyMessageID);
@@ -119,11 +128,16 @@ function wrapApiForE2EE(api, e2eeClient) {
                         if (typeof callback === "function") callback(null, res);
                     })
                     .catch(err => {
-                        log.warn("E2EE", `Send failed, falling back to plaintext: ${err.message}`);
-                        originalSendMessage.call(api, msg, threadID, callback, replyMessageID);
+                        log.warn("E2EE", `Send failed: ${err.message}`);
+                        if (typeof callback === "function") callback(err);
                     });
                 return;
             }
+
+            const unsupErr = new Error("Unsupported message for an E2EE thread via the raw api");
+            log.warn("E2EE", unsupErr.message);
+            if (typeof callback === "function") callback(unsupErr);
+            return;
         }
         return originalSendMessage.call(api, msg, threadID, callback, replyMessageID);
     };
@@ -131,11 +145,16 @@ function wrapApiForE2EE(api, e2eeClient) {
     if (api.setMessageReaction) {
         const originalReaction = api.setMessageReaction;
         api.setMessageReaction = function (reaction, messageID, callback, force) {
-            // Note: E2EE reaction requires threadId which is not always in setMessageReaction args.
-            // In VBLN, usually plugins call it. We might need a way to track messageID -> threadID.
-            // For now, we only use E2EE reaction if we can infer the thread.
-            // However, fca's setMessageReaction doesn't take threadID.
-            // If the messageID is clearly an E2EE one (often very long numeric strings), we might try.
+            // E2EE reactions need a threadId, which this FCA-shaped signature
+            // does not carry; the event api (createEventApi) is the supported
+            // path. A clearly E2EE messageID (long numeric string) must not
+            // be handed to the plaintext transport, so report it instead.
+            if (e2eeClient && /^\d{10,}$/.test(String(messageID))) {
+                const err = new Error("E2EE reactions must go through the event api, not the raw api");
+                log.warn("E2EE", err.message);
+                if (typeof callback === "function") callback(err);
+                return;
+            }
             return originalReaction.call(api, reaction, messageID, callback, force);
         };
     }
@@ -143,8 +162,15 @@ function wrapApiForE2EE(api, e2eeClient) {
     if (api.unsendMessage) {
         const originalUnsend = api.unsendMessage;
         api.unsendMessage = function (messageID, callback) {
-            // E2EE unsend also needs threadId in the new lib.
-            // But fca doesn't provide it. We'll use plaintext fallback for now unless we enhance this.
+            // Same contract as reactions: E2EE unsend needs a threadId the
+            // raw signature lacks; clearly E2EE messageIDs are reported as
+            // errors instead of reaching the plaintext transport.
+            if (e2eeClient && /^\d{10,}$/.test(String(messageID))) {
+                const err = new Error("E2EE unsend must go through the event api, not the raw api");
+                log.warn("E2EE", err.message);
+                if (typeof callback === "function") callback(err);
+                return;
+            }
             return originalUnsend.call(api, messageID, callback);
         };
     }
